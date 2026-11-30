@@ -83,12 +83,12 @@ namespace BrightIdeasSoftware {
         /// <summary>
         /// Gets or sets the image that will be placed next to the Clear Filtering menu item
         /// </summary>
-        static public Bitmap ClearFilteringImage = BrightIdeasSoftware.Properties.Resources.ClearFiltering;
+        static public Bitmap ClearFilteringImage = BrightIdeasSoftware.Properties.ResourceImages.ClearFiltering;
 
         /// <summary>
         /// Gets or sets the image that will be placed next to all "Apply" menu items on the filtering menu
         /// </summary>
-        static public Bitmap FilteringImage = BrightIdeasSoftware.Properties.Resources.Filtering;
+        static public Bitmap FilteringImage = BrightIdeasSoftware.Properties.ResourceImages.Filtering;
 
         #endregion
 

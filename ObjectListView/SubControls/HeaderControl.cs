@@ -1028,7 +1028,7 @@ namespace BrightIdeasSoftware {
             if (width <= 0)
                 return r;
 
-            Image indicator = Resources.ColumnFilterIndicator;
+            Image indicator = ResourceImages.ColumnFilterIndicator;
             int x = r.Right - width;
             int y = r.Top + (r.Height - indicator.Height)/2;
             g.DrawImageUnscaled(indicator, x, y);
@@ -1038,9 +1038,9 @@ namespace BrightIdeasSoftware {
         }
 
         private int CalculateFilterIndicatorWidth(Rectangle r) {
-            if (Resources.ColumnFilterIndicator == null || r.Width < 48)
+            if (ResourceImages.ColumnFilterIndicator == null || r.Width < 48)
                 return 0;
-            return Resources.ColumnFilterIndicator.Width + 1;
+            return ResourceImages.ColumnFilterIndicator.Width + 1;
         }
 
         /// <summary>

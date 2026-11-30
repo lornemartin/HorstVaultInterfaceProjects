@@ -227,7 +227,7 @@ namespace Camlink3_1
             catch (Exception ex)
             {
                 // If something goes wrong, we don't want the exception to bubble up to Vault Explorer.
-                MessageBox.Show("Error: " + ex.Message);
+                MessageBox.Show("Error: " + ex.ToString());
             }
         }
 
@@ -249,7 +249,7 @@ namespace Camlink3_1
             catch (Exception ex)
             {
                 // If something goes wrong, we don't want the exception to bubble up to Vault Explorer.
-                MessageBox.Show("Error: " + ex.Message);
+                MessageBox.Show("Error: " + ex.ToString());
             }
         }
 

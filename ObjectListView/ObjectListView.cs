@@ -6839,12 +6839,12 @@ namespace BrightIdeasSoftware
         /// <summary>
         /// Gets or sets the image that will be place next to the Sort Ascending command
         /// </summary>
-        static public Bitmap SortAscendingImage = BrightIdeasSoftware.Properties.Resources.SortAscending;
+        static public Bitmap SortAscendingImage = BrightIdeasSoftware.Properties.ResourceImages.SortAscending;
 
         /// <summary>
         /// Gets or sets the image that will be placed next to the Sort Descending command
         /// </summary>
-        static public Bitmap SortDescendingImage = BrightIdeasSoftware.Properties.Resources.SortDescending;
+        static public Bitmap SortDescendingImage = BrightIdeasSoftware.Properties.ResourceImages.SortDescending;
 
         /// <summary>
         /// Append the column selection menu items to the given menu strip.
