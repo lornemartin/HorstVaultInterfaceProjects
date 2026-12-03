@@ -22,7 +22,7 @@
             </div>
         }
 
-        <EditForm Model="_loginModel" OnValidSubmit="HandleLogin" FormName="LoginForm">
+        <EditForm Model="_loginModel" OnValidSubmit="HandleLogin" FormName="LoginForm" Enhance>
             <div style="margin-bottom: 1rem;">
                 <label style="display: block; margin-bottom: 0.25rem; font-weight: 600;">Username</label>
                 <InputText @bind-Value="_loginModel.UserName" style="width: 100%; padding: 0.5rem; border: 1px solid #ccc; border-radius: 0.25rem;" />
