@@ -3,6 +3,8 @@
 // listener does not snapshot partial state mid-restore.
 // Keyed by gridId so concurrent restores on different grids don't interfere.
 var _horstGridRestoring = {};
+// Per-grid counter so a newer restoreStringExpansion call cancels an older one still running.
+var _horstGridRestoreGen = {};
 
 window.horstGrid = {
 
@@ -196,43 +198,92 @@ window.horstGrid = {
         return keys;
     },
 
+    // Re-expands the groups in `keys` after a reload. Groups lazy-load, so each click is a
+    // server round trip: wait for the clicked icon to flip before rescanning (a fixed delay
+    // double-clicks on a slow station and collapses the group again), and keep rescanning
+    // for a while in case Syncfusion re-renders (collapsing everything) after we start.
+    // A newer call for the same grid cancels an older one still running, e.g. when a
+    // Retrieve and the auto-sync that follows it both reload the page.
     restoreStringExpansion: function (gridId, keys) {
         var el = document.getElementById(gridId);
         if (!el || !keys || keys.length === 0) return;
 
+        var gen = (_horstGridRestoreGen[gridId] || 0) + 1;
+        _horstGridRestoreGen[gridId] = gen;
         _horstGridRestoring[gridId] = true;
+
+        var deadline   = Date.now() + 5000;   // hard stop
+        var quietUntil = Date.now() + 1500;   // stop early once nothing has needed expanding this long
+
+        function superseded() { return _horstGridRestoreGen[gridId] !== gen; }
+        function finish() { if (!superseded()) _horstGridRestoring[gridId] = false; }
+
         function tryExpand() {
+            if (superseded()) return;
+            if (Date.now() > deadline) { finish(); return; }
+
             var collapseIcons = el.querySelectorAll('.e-recordpluscollapse');
             for (var i = 0; i < collapseIcons.length; i++) {
-                var icon = collapseIcons[i];
-                var row  = icon.closest('tr');
+                var icon  = collapseIcons[i];
+                var row   = icon.closest('tr');
                 if (!row) continue;
                 var keyEl = row.querySelector('[data-group-key]');
-                if (!keyEl) continue;
-                var key = keyEl.dataset.groupKey;
-                if (keys.indexOf(key) !== -1) {
-                    icon.click();
-                    setTimeout(function () {
-                        tryExpand();
-                    }, 150);
-                    return;
-                }
+                if (!keyEl || keys.indexOf(keyEl.dataset.groupKey) === -1) continue;
+
+                // Syncfusion moves focus into the grid on click; hand it back if the user
+                // was typing elsewhere (e.g. the search box) so keystrokes aren't lost.
+                var active = document.activeElement;
+                icon.click();
+                if (active && active !== document.body && !el.contains(active)) active.focus();
+
+                var clicked = icon, polls = 0;
+                (function waitForFlip() {
+                    if (superseded()) return;
+                    if (clicked.classList.contains('e-recordplusexpand') || !clicked.isConnected || polls >= 30) {
+                        quietUntil = Date.now() + 1500;
+                        setTimeout(tryExpand, 100);
+                    } else {
+                        polls++;
+                        setTimeout(waitForFlip, 100);
+                    }
+                })();
+                return;
             }
-            _horstGridRestoring[gridId] = false;
+
+            // Nothing to expand right now — keep watching briefly in case a deferred
+            // re-render collapses the groups after this scan.
+            if (Date.now() < quietUntil) setTimeout(tryExpand, 200);
+            else finish();
         }
+
         setTimeout(tryExpand, 150);
     },
 
+    // Saves the expanded groups after the user expands/collapses one. Expanding lazy-loads,
+    // so wait for the icon to flip before reading the state; reading after a fixed delay
+    // misses the group just opened when the round trip is slow.
     watchStringExpansion: function (gridId, dotNetRef) {
         var el = document.getElementById(gridId);
         if (!el) return;
         el.addEventListener('click', function (e) {
             if (_horstGridRestoring[gridId]) return;
-            if (!e.target.closest('.e-recordpluscollapse, .e-recordplusexpand')) return;
-            setTimeout(function () {
-                var keys = window.horstGrid.getExpandedGroupStringKeys(gridId);
-                dotNetRef.invokeMethodAsync('UpdateGroupExpansionState', keys);
-            }, 150);
+            var icon = e.target.closest('.e-recordpluscollapse, .e-recordplusexpand');
+            if (!icon) return;
+
+            var expectedClass = icon.classList.contains('e-recordpluscollapse')
+                ? 'e-recordplusexpand' : 'e-recordpluscollapse';
+            var polls = 0;
+            (function poll() {
+                if (icon.classList.contains(expectedClass) || !icon.isConnected || polls >= 30) {
+                    setTimeout(function () {
+                        var keys = window.horstGrid.getExpandedGroupStringKeys(gridId);
+                        dotNetRef.invokeMethodAsync('UpdateGroupExpansionState', keys);
+                    }, 80);
+                } else {
+                    polls++;
+                    setTimeout(poll, 100);
+                }
+            })();
         }, true);
     },
 
