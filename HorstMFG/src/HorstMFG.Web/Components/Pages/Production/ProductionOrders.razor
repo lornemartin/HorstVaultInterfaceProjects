@@ -1,4 +1,4 @@
-@page "/production/orders"
+﻿@page "/production/orders"
 @attribute [Authorize(Policy = "Nesting")]
 @rendermode InteractiveServer
 @inject IDbContextFactory<ApplicationDbContext> DbContextFactory
@@ -28,7 +28,7 @@
     .row-in-project td { font-weight: 600; background-color: #e8f4e8 !important; }
     td.remaining-partial  { background-color: #fff3cd !important; }
     td.remaining-complete { background-color: #00b050 !important; }
-    td.remaining-over     { background-color: #f8d7da !important; }
+    td.remaining-over     { background-color: #ce2029 !important; color: #fff !important; font-weight: 600; }
     .qty-input { width: 55px; text-align: right; border: 1px solid transparent; border-radius: 3px; padding: 1px 3px; background: transparent; }
     .qty-input:hover, .qty-input:focus { border-color: #ced4da; background: #fff; outline: none; }
     .notes-input { width: 100%; border: 1px solid transparent; border-radius: 3px; padding: 1px 3px; background: transparent; text-overflow: ellipsis; }
