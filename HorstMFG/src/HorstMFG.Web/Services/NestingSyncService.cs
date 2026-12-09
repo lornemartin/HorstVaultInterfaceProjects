@@ -411,6 +411,33 @@ public class NestingSyncService
         return project;
     }
 
+    /// <summary>
+    /// Ids of the projects stations currently have active (matched by plant + folder, the same way
+    /// FindProjectAsync does). Used by the Production pages so fully nested items whose nests are
+    /// still in an active project stay visible under "Hide Complete".
+    /// </summary>
+    public static async Task<List<int>> GetActiveProjectIdsAsync(ApplicationDbContext db)
+    {
+        var stations = await db.NestingStations
+            .Where(s => s.ProjectPath != null && s.ProjectPath != "")
+            .Select(s => new { s.PlantId, s.ProjectPath })
+            .ToListAsync();
+        if (stations.Count == 0) return new List<int>();
+
+        var active = stations
+            .Select(s => (s.PlantId, Dir: ProjectDirOf(s.ProjectPath!).ToLowerInvariant()))
+            .ToHashSet();
+        var openProjects = await db.RadanProjects
+            .Where(p => p.Status == RadanProjectStatus.Open)
+            .Select(p => new { p.Id, p.PlantId, p.ProjectDir })
+            .ToListAsync();
+
+        return openProjects
+            .Where(p => active.Contains((p.PlantId, p.ProjectDir.ToLowerInvariant())))
+            .Select(p => p.Id)
+            .ToList();
+    }
+
     private static Task<RadanProject?> FindProjectAsync(ApplicationDbContext db, int plantId, string rpdPath)
     {
         var dir = ProjectDirOf(rpdPath).ToLower();

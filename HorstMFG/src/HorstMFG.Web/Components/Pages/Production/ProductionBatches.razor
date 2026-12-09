@@ -393,8 +393,17 @@
         if (_toDate.HasValue)
             query = query.Where(i => i.NestBatch.EntryDate < _toDate.Value.AddDays(1).ToUniversalTime());
 
+        // Fully nested items stay visible while they're still part of a station's active Radan
+        // project: either still in it as a part, or already retrieved but with nests in it.
+        // They drop out once the project is finalized.
         if (_hideComplete)
-            query = query.Where(i => i.QtyRequired > i.QtyNested && !i.IsComplete);
+        {
+            var activeProjectIds = await HorstMFG.Web.Services.NestingSyncService.GetActiveProjectIdsAsync(db);
+            query = query.Where(i => (i.QtyRequired > i.QtyNested && !i.IsComplete)
+                                  || i.IsInRadanProject
+                                  || i.NestedParts.Any(np => np.Nest.RadanProjectId != null
+                                                          && activeProjectIds.Contains(np.Nest.RadanProjectId.Value)));
+        }
 
         if (!string.IsNullOrWhiteSpace(_searchTerm))
         {
