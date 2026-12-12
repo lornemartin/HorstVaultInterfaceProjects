@@ -360,6 +360,111 @@ public class NestingSyncServiceTests
         Assert.Equal(2, await OrderQtyNestedAsync(_orderItemA));
     }
 
+    // ── Retrieve All selection ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task RetrieveAll_IncludesEveryPartStillInTheProject()
+    {
+        await SendAsync(("Order", _orderItemA, 1), ("Order", _orderItemB, 2));
+
+        var refs = await _service.GetRetrieveAllItemsAsync(StationId, "Order");
+
+        Assert.Equal(new[] { (_orderItemA, 1), (_orderItemB, 2) },
+                     refs.Select(r => (r.ItemId, r.RadanIdNumber)).OrderBy(r => r.Item2));
+    }
+
+    [Fact]
+    public async Task RetrieveAll_IncludesPartRetrievedWhileNested_AfterItsNestsAreDeleted()
+    {
+        // The reported bug: A is retrieved while nested, so its Radan part stays (qty cut to 4)
+        // but its in-project flag is cleared. Its nest is then deleted and synced, which leaves
+        // A's part in Radan wanting 4 more. Retrieve All must still send A so the Bridge removes it.
+        await SendAsync(("Order", _orderItemA, 1), ("Order", _orderItemB, 2));
+        await SyncAsync(Project1, ("101", 1, 4));
+        await RetrieveAsync(cleared: new[] { _orderItemB }, adjusted: new[] { _orderItemA },
+                            Payload(Project1, ("101", 1, 4)));
+        await SyncAsync(Payload(Project1));   // nest 101 deleted in Radan
+
+        var refs = await _service.GetRetrieveAllItemsAsync(StationId, "Order");
+
+        var only = Assert.Single(refs);
+        Assert.Equal((_orderItemA, 1), (only.ItemId, only.RadanIdNumber));
+        Assert.Equal(0, await OrderQtyNestedAsync(_orderItemA));
+    }
+
+    [Fact]
+    public async Task RetrieveAll_IncludesPartRetrievedWhileNested_AfterItIsTakenOffANestThatStays()
+    {
+        // Same bug, but only A is deleted from the nest; nest 101 stays with B still on it.
+        await SendAsync(("Order", _orderItemA, 1), ("Order", _orderItemB, 2));
+        await SyncAsync(Project1, ("101", 1, 4), ("101", 2, 2));
+        await RetrieveAsync(cleared: [], adjusted: new[] { _orderItemA, _orderItemB },
+                            Payload(Project1, ("101", 1, 4), ("101", 2, 2)));
+        await SyncAsync(Project1, ("101", 2, 2));   // A taken off nest 101 in Radan
+
+        var refs = await _service.GetRetrieveAllItemsAsync(StationId, "Order");
+
+        Assert.Contains(refs, r => r.ItemId == _orderItemA && r.RadanIdNumber == 1);
+        Assert.Equal(0, await OrderQtyNestedAsync(_orderItemA));
+        Assert.Equal(2, await OrderQtyNestedAsync(_orderItemB));
+    }
+
+    [Fact]
+    public async Task RetrieveAll_IncludesPartRetrievedWhileNested_ThatIsStillNested()
+    {
+        // Re-retrieving it only resets its Radan qty to what's nested, so it's safe to include.
+        await SendAsync(("Order", _orderItemA, 1));
+        await SyncAsync(Project1, ("101", 1, 4));
+        await RetrieveAsync(cleared: [], adjusted: new[] { _orderItemA }, Payload(Project1, ("101", 1, 4)));
+
+        var refs = await _service.GetRetrieveAllItemsAsync(StationId, "Order");
+
+        Assert.Equal(_orderItemA, Assert.Single(refs).ItemId);
+    }
+
+    [Fact]
+    public async Task RetrieveAll_LeavesOutPartsAlreadyRemovedFromRadan()
+    {
+        await SendAsync(("Order", _orderItemA, 1), ("Order", _orderItemB, 2));
+        await RetrieveAsync(cleared: new[] { _orderItemA, _orderItemB }, adjusted: [], Payload(Project1));
+
+        Assert.Empty(await _service.GetRetrieveAllItemsAsync(StationId, "Order"));
+    }
+
+    [Fact]
+    public async Task RetrieveAll_UsesTheItemsCurrentRadanId_NotAnOlderPlacement()
+    {
+        // A was given part 1, then re-sent and given part 5 in the same project. The old
+        // placement for part 1 must not be sent: the Bridge would find no part 1 and clear A.
+        await SendAsync(("Order", _orderItemA, 1));
+        await SendAsync(("Order", _orderItemA, 5));
+
+        var refs = await _service.GetRetrieveAllItemsAsync(StationId, "Order");
+
+        var only = Assert.Single(refs);
+        Assert.Equal((_orderItemA, 5), (only.ItemId, only.RadanIdNumber));
+    }
+
+    [Fact]
+    public async Task RetrieveAll_OnlyReturnsThePanelsItemType()
+    {
+        await SendAsync(("Order", _orderItemA, 1), ("Batch", _batchItemC, 3));
+
+        Assert.Equal(_orderItemA, Assert.Single(await _service.GetRetrieveAllItemsAsync(StationId, "Order")).ItemId);
+        Assert.Equal(_batchItemC, Assert.Single(await _service.GetRetrieveAllItemsAsync(StationId, "Batch")).ItemId);
+    }
+
+    [Fact]
+    public async Task RetrieveAll_IgnoresPartsFromAFinalizedProject()
+    {
+        await SendAsync(("Order", _orderItemA, 1));
+        await SyncAsync(Project1, ("101", 1, 4));
+        await RetrieveAsync(cleared: [], adjusted: new[] { _orderItemA }, Payload(Project1, ("101", 1, 4)));
+        await FinalizeAsync(Project1, Project2, ("101", 1, 4));
+
+        Assert.Empty(await _service.GetRetrieveAllItemsAsync(StationId, "Order"));
+    }
+
     // ── Finalize ─────────────────────────────────────────────────────────────
 
     [Fact]
@@ -427,6 +532,15 @@ public class NestingSyncServiceTests
     {
         var rejection = await _service.ApplySyncPayloadAsync(StationId, payload);
         Assert.Null(rejection);
+    }
+
+    /// <summary>Stands in for a RetrieveFromNesting result for Order items.</summary>
+    private async Task RetrieveAsync(int[] cleared, int[] adjusted, SyncPayloadDto sync)
+    {
+        var result = new RetrieveFromNestingResultDto { Sync = sync };
+        result.ClearedItemIds.AddRange(cleared);
+        result.AdjustedItemIds.AddRange(adjusted);
+        Assert.Null(await _service.ApplyRetrieveAsync(StationId, "Order", result));
     }
 
     private async Task FinalizeAsync(string projectPath, string newProjectPath, params (string Nest, long RadanId, int Qty)[] placements)

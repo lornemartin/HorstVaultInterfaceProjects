@@ -463,24 +463,10 @@
     private async Task<string?> BuildRetrieveAllPayloadAsync()
     {
         if (_stationId == null) return null;
-        await using var db = await DbContextFactory.CreateDbContextAsync();
-
-        if (ItemType == "Order")
-        {
-            var items = await db.OrderItems
-                .Where(i => i.NestingStationId == _stationId && i.RadanIdNumber != null && i.IsInRadanProject)
-                .Select(i => new { ItemId = i.Id, RadanIdNumber = i.RadanIdNumber!.Value })
-                .ToListAsync();
-            return items.Any() ? JsonSerializer.Serialize(items) : null;
-        }
-        else
-        {
-            var items = await db.BatchItems
-                .Where(i => i.NestingStationId == _stationId && i.RadanIdNumber != null && i.IsInRadanProject)
-                .Select(i => new { ItemId = i.Id, RadanIdNumber = i.RadanIdNumber!.Value })
-                .ToListAsync();
-            return items.Any() ? JsonSerializer.Serialize(items) : null;
-        }
+        // Every item with a part still in the active project, including ones retrieved earlier
+        // while nested (see NestingSyncService.GetRetrieveAllItemsAsync).
+        var items = await SyncService.GetRetrieveAllItemsAsync(_stationId.Value, ItemType);
+        return items.Any() ? JsonSerializer.Serialize(items) : null;
     }
 
     private async Task RetrieveFromVaultAsync()

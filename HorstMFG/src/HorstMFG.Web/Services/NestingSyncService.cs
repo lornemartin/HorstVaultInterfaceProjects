@@ -412,6 +412,48 @@ public class NestingSyncService
     }
 
     /// <summary>
+    /// Every item of this type that still has a part in the station's active project, for Retrieve All.
+    /// Taken from the project's placements, not just IsInRadanProject: a part retrieved earlier while
+    /// it had nests stays in Radan (qty cut to Made) with IsInRadanProject cleared, and if its nests
+    /// are later deleted it would otherwise be left stuck in Radan. Re-retrieving a part that still
+    /// has nests only sets its qty to Made again, so including those is harmless.
+    /// </summary>
+    public async Task<List<RetrieveItemRef>> GetRetrieveAllItemsAsync(int stationId, string itemType)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var isBatch = IsBatch(itemType);
+
+        var refs = new List<RetrieveItemRef>();
+        var station = await db.NestingStations.AsNoTracking().FirstOrDefaultAsync(s => s.Id == stationId);
+        if (station != null && !string.IsNullOrWhiteSpace(station.ProjectPath))
+        {
+            var project = await FindProjectAsync(db, station.PlantId, station.ProjectPath);
+            if (project is { Status: RadanProjectStatus.Open })
+            {
+                refs.AddRange(await db.RadanPlacements
+                    // Only the placement matching the item's current Radan ID: a leftover placement
+                    // from an earlier send under a different ID would otherwise clear the item.
+                    .Where(p => p.RadanProjectId == project.Id && (isBatch
+                        ? p.BatchItemId != null && p.BatchItem!.RadanIdNumber == p.RadanIdNumber
+                        : p.OrderItemId != null && p.OrderItem!.RadanIdNumber == p.RadanIdNumber))
+                    .Select(p => new RetrieveItemRef(isBatch ? p.BatchItemId!.Value : p.OrderItemId!.Value, p.RadanIdNumber))
+                    .ToListAsync());
+            }
+        }
+
+        // Items flagged in-project for this station, in case any predate placements.
+        refs.AddRange(isBatch
+            ? await db.BatchItems
+                .Where(i => i.NestingStationId == stationId && i.RadanIdNumber != null && i.IsInRadanProject)
+                .Select(i => new RetrieveItemRef(i.Id, i.RadanIdNumber!.Value)).ToListAsync()
+            : await db.OrderItems
+                .Where(i => i.NestingStationId == stationId && i.RadanIdNumber != null && i.IsInRadanProject)
+                .Select(i => new RetrieveItemRef(i.Id, i.RadanIdNumber!.Value)).ToListAsync());
+
+        return refs.DistinctBy(r => r.ItemId).ToList();
+    }
+
+    /// <summary>
     /// Ids of the projects stations currently have active (matched by plant + folder, the same way
     /// FindProjectAsync does). Used by the Production pages so fully nested items whose nests are
     /// still in an active project stay visible under "Hide Complete".
@@ -450,3 +492,6 @@ public class NestingSyncService
 
     private readonly record struct ItemKey(int? OrderItemId, int? BatchItemId);
 }
+
+/// <summary>An item and its Radan part ID, as sent to the Bridge for a retrieve.</summary>
+public record RetrieveItemRef(int ItemId, int RadanIdNumber);
